@@ -3,7 +3,7 @@ Core game entities for the AIGL game.
 """
 
 import pygame
-from typing import Tuple, List
+from typing import Tuple, List, Optional
 from enum import Enum
 
 
@@ -33,9 +33,9 @@ class Vector2D:
 class PlatformType(Enum):
     """Types of platforms in the game."""
     NORMAL = "normal"
-    BREAKABLE = "breakable"
     MOVING = "moving"
     SPRING = "spring"
+    FINISH_LINE = "finish_line"
 
 
 class Platform:
@@ -47,9 +47,17 @@ class Platform:
         self.width = width
         self.height = height
         self.platform_type = platform_type
-        self.is_broken = False
         self.velocity = Vector2D(0, 0)  # For moving platforms
         self.bounce_strength = 1.5 if platform_type == PlatformType.SPRING else 1.0
+        
+        # Movement bounds for moving platforms (left, right)
+        self.move_bounds: Optional[Tuple[float, float]] = None
+        
+        # Visual effects for finish line
+        if platform_type == PlatformType.FINISH_LINE:
+            self.effect_timer = 0.0
+            self.glow_intensity = 0.0
+            self.particle_timer = 0.0
         
     @property
     def rect(self) -> pygame.Rect:
@@ -58,17 +66,43 @@ class Platform:
     
     def update(self, delta_time: float):
         """Update platform state."""
-        if self.platform_type == PlatformType.MOVING and not self.is_broken:
+        if self.platform_type == PlatformType.MOVING:
             self.position = self.position + self.velocity * delta_time
+            
+            # Handle movement bounds for moving platforms
+            if self.move_bounds and self.velocity.x != 0:
+                left_bound, right_bound = self.move_bounds
+                if (self.position.x <= left_bound and self.velocity.x < 0) or \
+                   (self.position.x + self.width >= right_bound and self.velocity.x > 0):
+                    # Reverse direction when hitting bounds
+                    self.velocity.x = -self.velocity.x
+                    
+                    # Ensure platform stays within bounds
+                    if self.position.x < left_bound:
+                        self.position.x = left_bound
+                    elif self.position.x + self.width > right_bound:
+                        self.position.x = right_bound - self.width
+            
+        elif self.platform_type == PlatformType.FINISH_LINE:
+            # Update finish line visual effects
+            import math
+            self.effect_timer += delta_time
+            self.particle_timer += delta_time
+            
+            # Pulsing glow effect
+            self.glow_intensity = 0.5 + 0.5 * math.sin(self.effect_timer * 3.0)
+            
+            # Reset particle timer for continuous effects
+            if self.particle_timer > 0.5:
+                self.particle_timer = 0.0
     
     def can_collide(self) -> bool:
         """Check if platform can be collided with."""
-        return not (self.platform_type == PlatformType.BREAKABLE and self.is_broken)
+        return True
     
     def on_collision(self):
         """Handle collision with platform."""
-        if self.platform_type == PlatformType.BREAKABLE:
-            self.is_broken = True
+        pass  # No special collision behavior for remaining platform types
 
 
 class PlayerState(Enum):
@@ -107,7 +141,7 @@ class Player:
         self.score = 0
         self.max_height = 0
         self.initial_y = position.y  # Remember starting position for scoring
-        self.spawn_platform = None  # Reference to the spawn platform
+        self.spawn_platform: Optional[Platform] = None  # Reference to the spawn platform
         self.fall_limit = 300  # How far below spawn platform before respawn
         
     @property
@@ -166,7 +200,14 @@ class Player:
     
     def double_jump(self):
         """Make the player double jump."""
-        if self.can_double_jump and not self.has_double_jumped and not self.is_grounded:
+        # Allow double jump if:
+        # 1. Player is not grounded AND
+        # 2. Has not already used double jump AND
+        # 3. Either has can_double_jump from a previous jump OR is falling (allows "coyote jump")
+        if (not self.is_grounded and 
+            not self.has_double_jumped and 
+            (self.can_double_jump or self.velocity.y > 0)):  # velocity.y > 0 means falling
+            
             self.velocity.y = self.double_jump_strength
             self.can_double_jump = False
             self.has_double_jumped = True
@@ -186,23 +227,28 @@ class Player:
         
         platform.on_collision()
     
-    def check_fall_limit(self, platforms: List[Platform]):
-        """Check if player has fallen too far below spawn platform and needs to respawn."""
+    def check_fall_limit(self, platforms: List[Platform], game_mode: Optional['GameMode'] = None) -> bool:
+        """Check if player has fallen too far below spawn platform. Returns True if player should be considered dead."""
         if not self.spawn_platform:
-            return  # No spawn platform set
+            return False  # No spawn platform set
             
         spawn_platform_bottom = self.spawn_platform.position.y + self.spawn_platform.height
         
         # Check if player has fallen too far below the spawn platform
         if self.position.y > spawn_platform_bottom + self.fall_limit:
-            # Respawn on the spawn platform only
-            if self.spawn_platform.can_collide():
-                self.position.x = self.spawn_platform.position.x + self.spawn_platform.width / 2 - self.width / 2
-                self.position.y = self.spawn_platform.position.y - self.height
-                self.velocity = Vector2D(0, 0)
-                self.is_grounded = True
-                self.can_double_jump = False
-                self.has_double_jumped = False
+            if game_mode and game_mode == GameMode.SOLO_PERSONAL_BEST:
+                # In solo mode, end the game instead of respawning
+                return True
+            else:
+                # In multiplayer/AI modes or if no game mode specified, respawn on the spawn platform
+                if self.spawn_platform.can_collide():
+                    self.position.x = self.spawn_platform.position.x + self.spawn_platform.width / 2 - self.width / 2
+                    self.position.y = self.spawn_platform.position.y - self.height
+                    self.velocity = Vector2D(0, 0)
+                    self.is_grounded = True
+                    self.can_double_jump = False
+                    self.has_double_jumped = False
+        return False
 
 
 class GameState(Enum):
@@ -305,7 +351,7 @@ class Game:
         if self.state == GameState.PAUSED:
             self.state = GameState.PLAYING
     
-    def end_game(self, winner: Player = None):
+    def end_game(self, winner: Optional[Player] = None):
         """End the game."""
         self.state = GameState.GAME_OVER if not winner else GameState.FINISHED
         self.winner = winner
@@ -326,10 +372,22 @@ class Game:
         # Check win conditions for rush modes
         if self.mode in [GameMode.RUSH_MULTIPLAYER, GameMode.RUSH_AI]:
             for player in self.players:
-                if -player.position.y >= self.game_height_limit:
-                    self.end_game(player)
-                    break
+                # Check if player reached finish line platform
+                for platform in self.platforms:
+                    if platform.platform_type == PlatformType.FINISH_LINE:
+                        # Check if player is on or very close to the finish line platform
+                        player_bottom = player.position.y + player.height
+                        platform_top = platform.position.y
+                        platform_left = platform.position.x
+                        platform_right = platform.position.x + platform.width
+                        player_center_x = player.position.x + player.width / 2
+                        
+                        # Player wins if they're on top of the finish line platform
+                        if (platform_top <= player_bottom <= platform_top + 10 and  # Close to platform top
+                            platform_left <= player_center_x <= platform_right):  # Within platform width
+                            self.end_game(player)
+                            return
     
-    def get_primary_player(self) -> Player:
+    def get_primary_player(self) -> Optional[Player]:
         """Get the primary player (for camera following)."""
         return self.players[0] if self.players else None

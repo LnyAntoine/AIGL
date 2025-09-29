@@ -223,7 +223,11 @@ class SimpleAI(AIBehavior):
     
     def _should_double_jump(self) -> bool:
         """Decide if AI should use double jump."""
-        if not self.player.can_double_jump or self.player.has_double_jumped:
+        # Use the same logic as the player's double jump capability
+        # Can double jump if: not grounded AND not already double jumped AND (can_double_jump OR falling)
+        if (self.player.is_grounded or 
+            self.player.has_double_jumped or 
+            not (self.player.can_double_jump or self.player.velocity.y > 0)):
             return False
         
         if self.target_platform is None:
@@ -231,9 +235,14 @@ class SimpleAI(AIBehavior):
         
         # Check if double jump is needed to reach target
         vertical_distance = self.player.position.y - self.target_platform.position.y
+        horizontal_distance = abs(self._get_horizontal_distance_to_target())
         
-        # Use double jump if target is high and we're falling
-        if vertical_distance > 150 and self.player.velocity.y > 0:
+        # Use double jump if target is high or we need extra height/distance
+        if vertical_distance > 100 and (self.player.velocity.y > -50 or horizontal_distance > 80):
+            return True
+        
+        # Also use double jump if we're falling and there's a platform nearby we could reach
+        if self.player.velocity.y > 50:  # Falling fast
             return True
         
         return False
@@ -356,5 +365,6 @@ class AIController:
         if ai_input['jump']:
             if player.is_grounded:
                 player.jump()
-            elif player.can_double_jump and not player.has_double_jumped:
+            else:
+                # Use the updated double jump logic that allows double jumping while falling
                 player.double_jump()

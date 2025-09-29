@@ -6,6 +6,7 @@ import pygame
 from typing import List, Optional
 from src.entities.game_entities import Game, Player, Platform, PlatformType, GameState, GameMode
 from src.infrastructure.asset_manager import AssetManager
+from src.interfaces.pause_menu import PauseMenu
 from src.use_cases.player_movement import PlayerAnimationController
 
 
@@ -21,13 +22,16 @@ class GameRenderer:
         # Animation controller
         self.animation_controller = PlayerAnimationController()
         
+        # Pause menu
+        self.pause_menu = PauseMenu(self.screen_width, self.screen_height, asset_manager)
+        
         # Colors
         self.colors = {
             'sky': (135, 206, 235),
             'platform_normal': (139, 69, 19),
-            'platform_breakable': (205, 133, 63),
             'platform_moving': (72, 61, 139),
             'platform_spring': (50, 205, 50),
+            'platform_finish_line': (255, 215, 0),  # Gold color
             'player1': (255, 100, 100),
             'player2': (100, 100, 255),
             'text': (255, 255, 255),
@@ -198,6 +202,11 @@ class GameRenderer:
         screen_x = platform.position.x - camera_x
         screen_y = platform.position.y - camera_y
         
+        # Special rendering for finish line
+        if platform.platform_type == PlatformType.FINISH_LINE:
+            self._render_finish_line_platform(surface, platform, screen_x, screen_y)
+            return
+        
         color = self._get_platform_color(platform)
         rect = pygame.Rect(screen_x, screen_y, platform.width, platform.height)
         pygame.draw.rect(surface, color, rect)
@@ -208,15 +217,67 @@ class GameRenderer:
             center_x = screen_x + platform.width // 2
             pygame.draw.circle(surface, (255, 255, 255), (center_x, int(screen_y + 5)), 3)
     
-    def _get_platform_color(self, platform: Platform) -> tuple:
+    def _get_platform_color(self, platform: Platform):
         """Get the color for a platform based on its type."""
         color_map = {
             PlatformType.NORMAL: self.colors['platform_normal'],
-            PlatformType.BREAKABLE: self.colors['platform_breakable'],
             PlatformType.MOVING: self.colors['platform_moving'],
-            PlatformType.SPRING: self.colors['platform_spring']
+            PlatformType.SPRING: self.colors['platform_spring'],
+            PlatformType.FINISH_LINE: self.colors['platform_finish_line']
         }
         return color_map.get(platform.platform_type, self.colors['platform_normal'])
+    
+    def _render_finish_line_platform(self, surface: pygame.Surface, platform: Platform, screen_x: float, screen_y: float):
+        """Render finish line platform with special effects."""
+        import math
+        
+        # Base platform rect
+        rect = pygame.Rect(screen_x, screen_y, platform.width, platform.height)
+        
+        # Get glow intensity (use effect_timer if available)
+        glow_intensity = 0.5
+        if hasattr(platform, 'glow_intensity'):
+            glow_intensity = platform.glow_intensity
+        
+        # Create animated gold color
+        base_gold = (255, 215, 0)
+        glow_addon = int(50 * glow_intensity)
+        animated_color = (
+            min(255, base_gold[0] + glow_addon),
+            min(255, base_gold[1] + glow_addon),
+            base_gold[2]
+        )
+        
+        # Draw main platform with animated color
+        pygame.draw.rect(surface, animated_color, rect)
+        
+        # Draw bright border
+        pygame.draw.rect(surface, (255, 255, 255), rect, 3)
+        
+        # Draw additional glow effects
+        if hasattr(platform, 'effect_timer'):
+            # Create pulsing outline
+            for i in range(1, 4):
+                outline_rect = pygame.Rect(
+                    screen_x - i * 2, 
+                    screen_y - i * 2,
+                    platform.width + i * 4,
+                    platform.height + i * 4
+                )
+                outline_alpha = max(0, int(60 * glow_intensity * (1 - i / 4)))
+                if outline_alpha > 10:  # Only draw if visible enough
+                    outline_color = (255, 255, 100, outline_alpha)
+                    # Create a surface for alpha blending
+                    glow_surface = pygame.Surface((outline_rect.width, outline_rect.height))
+                    glow_surface.set_alpha(outline_alpha)
+                    glow_surface.fill((255, 255, 100))
+                    surface.blit(glow_surface, (outline_rect.x, outline_rect.y))
+        
+        # Draw "FINISH" text
+        if self.small_font:
+            finish_text = self.small_font.render("FINISH", True, (0, 0, 0))
+            text_rect = finish_text.get_rect(center=(screen_x + platform.width // 2, screen_y + platform.height // 2))
+            surface.blit(finish_text, text_rect)
     
     def _render_player(self, player: Player, camera_y: float):
         """Render a single player."""
@@ -343,23 +404,9 @@ class GameRenderer:
             pygame.draw.rect(self.screen, color, progress_rect)
     
     def _render_pause_overlay(self):
-        """Render pause screen overlay."""
-        # Semi-transparent background
-        overlay = pygame.Surface((self.screen_width, self.screen_height))
-        overlay.set_alpha(128)
-        overlay.fill((0, 0, 0))
-        self.screen.blit(overlay, (0, 0))
-        
-        # Pause text
-        if self.large_font:
-            pause_text = self.large_font.render("PAUSED", True, self.colors['text'])
-            text_rect = pause_text.get_rect(center=(self.screen_width // 2, self.screen_height // 2 - 50))
-            self.screen.blit(pause_text, text_rect)
-        
-        if self.font:
-            resume_text = self.font.render("Press ESC to resume", True, self.colors['text'])
-            text_rect = resume_text.get_rect(center=(self.screen_width // 2, self.screen_height // 2 + 20))
-            self.screen.blit(resume_text, text_rect)
+        """Render pause menu with volume controls."""
+        if self.pause_menu:
+            self.pause_menu.render(self.screen)
     
     def _render_game_over_overlay(self, game: Game):
         """Render game over screen."""

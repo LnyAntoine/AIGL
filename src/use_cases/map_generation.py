@@ -3,7 +3,7 @@ Procedural map generation system for creating platforms.
 """
 
 import random
-from typing import List
+from typing import List, Optional
 from src.entities.game_entities import Platform, PlatformType, Vector2D
 
 
@@ -27,9 +27,8 @@ class MapGenerator:
         
         # Platform type probabilities
         self.platform_type_weights = {
-            PlatformType.NORMAL: 70,
-            PlatformType.BREAKABLE: 10,
-            PlatformType.MOVING: 15,
+            PlatformType.NORMAL: 75,
+            PlatformType.MOVING: 20,
             PlatformType.SPRING: 5
         }
     
@@ -37,10 +36,10 @@ class MapGenerator:
         """Generate initial platforms for game start."""
         platforms = []
         
-        # Create starting platform
+        # Create starting platform (make it wider for better landing)
         start_platform = Platform(
-            Vector2D(self.screen_width // 2 - 50, start_y),
-            100, self.platform_height,
+            Vector2D(self.screen_width // 2 - 75, start_y),  # Adjusted for wider platform
+            150, self.platform_height,  # Increased from 100 to 150 pixels wide
             PlatformType.NORMAL
         )
         platforms.append(start_platform)
@@ -74,7 +73,7 @@ class MapGenerator:
         
         return new_platforms
     
-    def _generate_single_platform(self, y: float, previous_platform: Platform = None) -> Platform:
+    def _generate_single_platform(self, y: float, previous_platform: Optional[Platform] = None) -> Platform:
         """Generate a single platform at the specified Y level."""
         # Choose platform type
         platform_type = self._choose_platform_type()
@@ -100,7 +99,7 @@ class MapGenerator:
         weights = list(self.platform_type_weights.values())
         return random.choices(types, weights=weights)[0]
     
-    def _choose_x_position(self, y: float, previous_platform: Platform = None, width: int = 100) -> float:
+    def _choose_x_position(self, y: float, previous_platform: Optional[Platform] = None, width: int = 100) -> float:
         """Choose X position for platform ensuring reachability."""
         if previous_platform is None:
             # First platform, place randomly
@@ -153,28 +152,34 @@ class MapGenerator:
         """Generate a complete map for rush modes."""
         platforms = []
         current_y = 500  # Starting height
+        spawn_y = current_y  # Remember spawn height
         
-        # Create starting platform
+        # Create starting platform (make it wider for better landing)
         start_platform = Platform(
-            Vector2D(self.screen_width // 2 - 50, current_y),
-            100, self.platform_height,
+            Vector2D(self.screen_width // 2 - 75, current_y),  # Wider platform
+            150, self.platform_height,  # 150 width instead of 100
             PlatformType.NORMAL
         )
         platforms.append(start_platform)
         
         # Generate platforms up to height limit
+        # Ensure finish line is at least 3 screen heights higher than spawn
+        min_finish_height = spawn_y - (3 * 600)  # 3 screen heights above spawn
+        actual_height_limit = min(height_limit, abs(min_finish_height))
+        
         last_platform = start_platform
-        while current_y > -height_limit:
+        while current_y > -actual_height_limit:
             current_y -= random.randint(self.min_vertical_gap, self.max_vertical_gap)
             platform = self._generate_single_platform(current_y, last_platform)
             platforms.append(platform)
             last_platform = platform
         
-        # Add finish line platform
+        # Add finish line platform - make sure it's at least 3 screen heights higher
+        finish_y = min(current_y - 100, min_finish_height - 100)
         finish_platform = Platform(
-            Vector2D(self.screen_width // 2 - 75, current_y - 100),
+            Vector2D(self.screen_width // 2 - 75, finish_y),
             150, self.platform_height,
-            PlatformType.NORMAL
+            PlatformType.FINISH_LINE
         )
         platforms.append(finish_platform)
         

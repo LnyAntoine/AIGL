@@ -10,6 +10,7 @@ from src.infrastructure.asset_manager import AssetManager
 from src.infrastructure.input_handler import InputHandler, InputAction
 from src.infrastructure.physics_system import PhysicsSystem
 from src.infrastructure.renderer import GameRenderer
+from src.interfaces.pause_menu import PauseMenu
 from src.use_cases.player_movement import PlayerMovementController, CameraController
 from src.use_cases.map_generation import MapGenerator
 from src.use_cases.ai_behavior import AIController
@@ -40,6 +41,9 @@ class GameController:
         
         # Current game
         self.current_game: Optional[Game] = None
+        
+        # Pause menu
+        self.pause_menu: Optional[PauseMenu] = None
         
         # Setup input callbacks
         self._setup_input_callbacks()
@@ -81,8 +85,22 @@ class GameController:
                     running = False
                     break
                 
-                # Let input handler process events
-                self.input_handler.handle_event(event)
+                # Handle pause menu events if paused
+                if self.current_game.state == GameState.PAUSED and self.pause_menu:
+                    action = self.pause_menu.handle_event(event)
+                    if action == "resume":
+                        self.resume_game()
+                        continue
+                    elif action == "restart":
+                        self.restart_game()
+                        return  # Exit current game loop to restart
+                    elif action == "quit":
+                        running = False
+                        break
+                
+                # Let input handler process events (for normal gameplay)
+                if self.current_game.state == GameState.PLAYING:
+                    self.input_handler.handle_event(event)
             
             if not running:
                 break
@@ -122,12 +140,6 @@ class GameController:
             # Update platforms (for moving platforms)
             for platform in self.current_game.platforms:
                 platform.update(delta_time)
-                
-                # Handle moving platform bounds
-                if hasattr(platform, 'move_bounds') and platform.velocity.x != 0:
-                    if (platform.position.x <= platform.move_bounds[0] or 
-                        platform.position.x + platform.width >= platform.move_bounds[1]):
-                        platform.velocity.x = -platform.velocity.x
         
         # Always update input handler to capture pause/unpause
         self.input_handler.update()
@@ -137,7 +149,15 @@ class GameController:
         if not self.current_game:
             return
         
+        # Always render the game state
         self.renderer.render_game(self.current_game, delta_time)
+        
+        # Render pause menu overlay if paused
+        if self.current_game.state == GameState.PAUSED and self.pause_menu:
+            screen = self.game_engine.get_screen()
+            if screen:
+                self.pause_menu.render(screen)
+        
         pygame.display.flip()
     
     def _show_end_game_screen(self):
@@ -210,6 +230,17 @@ class GameController:
         """Pause the current game."""
         if self.current_game:
             self.game_mode_controller.pause_game(self.current_game)
+            # Create pause menu if it doesn't exist
+            if not self.pause_menu:
+                self.pause_menu = PauseMenu(
+                    self.game_engine.width, 
+                    self.game_engine.height, 
+                    self.asset_manager
+                )
+                # Set up callbacks
+                self.pause_menu.on_resume = lambda: self.resume_game()
+                self.pause_menu.on_restart = lambda: self.restart_game()
+                self.pause_menu.on_quit = lambda: self.end_game()
     
     def resume_game(self):
         """Resume the current game."""

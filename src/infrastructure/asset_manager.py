@@ -16,6 +16,10 @@ class AssetManager:
         self.music: Dict[str, str] = {}  # Store file paths for music
         self.fonts: Dict[str, pygame.font.Font] = {}
         
+        # Volume settings
+        self.music_volume = 0.7
+        self.sfx_volume = 1.0
+        
         # Asset paths
         self.assets_path = Path("ressources/assets")
         self.sounds_path = Path("ressources/sound")
@@ -111,20 +115,22 @@ class AssetManager:
         """Get a loaded font."""
         return self.fonts.get(name)
     
-    def play_sound(self, name: str, volume: float = 1.0):
+    def play_sound(self, name: str, volume: Optional[float] = None):
         """Play a sound effect."""
         sound = self.get_sound(name)
         if sound:
-            sound.set_volume(volume)
+            effective_volume = (volume or 1.0) * self.sfx_volume
+            sound.set_volume(effective_volume)
             sound.play()
     
-    def play_music(self, name: str, loops: int = -1, volume: float = 0.7):
+    def play_music(self, name: str, loops: int = -1, volume: Optional[float] = None):
         """Play background music."""
         music_path = self.music.get(name)
         if music_path:
             try:
                 pygame.mixer.music.load(music_path)
-                pygame.mixer.music.set_volume(volume)
+                effective_volume = (volume or 1.0) * self.music_volume
+                pygame.mixer.music.set_volume(effective_volume)
                 pygame.mixer.music.play(loops)
             except Exception as e:
                 print(f"Error playing music {name}: {e}")
@@ -132,6 +138,24 @@ class AssetManager:
     def stop_music(self):
         """Stop background music."""
         pygame.mixer.music.stop()
+    
+    def get_music_volume(self) -> float:
+        """Get current music volume (0.0 to 1.0)."""
+        return self.music_volume
+    
+    def set_music_volume(self, volume: float):
+        """Set music volume (0.0 to 1.0)."""
+        self.music_volume = max(0.0, min(1.0, volume))
+        # Update current playing music volume
+        pygame.mixer.music.set_volume(self.music_volume)
+    
+    def get_sfx_volume(self) -> float:
+        """Get current SFX volume (0.0 to 1.0)."""
+        return self.sfx_volume
+    
+    def set_sfx_volume(self, volume: float):
+        """Set SFX volume (0.0 to 1.0)."""
+        self.sfx_volume = max(0.0, min(1.0, volume))
     
     def load_game_assets(self):
         """Load all game-specific assets."""

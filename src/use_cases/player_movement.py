@@ -31,7 +31,14 @@ class PlayerMovementController:
             player.update(delta_time)
             
             # Apply physics and collision detection
-            self.physics_system.update_player_physics(player, game.platforms, delta_time)
+            player_should_die = self.physics_system.update_player_physics(
+                player, game.platforms, delta_time, game.mode
+            )
+            
+            # Check if player should die (fell too far in solo mode)
+            if player_should_die:
+                game.end_game()  # End the game instead of continuing
+                return
             
             # Check if player is still in bounds
             if not self.physics_system.check_player_bounds(player, game.camera_y):

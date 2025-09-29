@@ -4,7 +4,7 @@ Physics and collision detection system.
 
 import pygame
 from typing import List, Optional
-from src.entities.game_entities import Player, Platform, Vector2D
+from src.entities.game_entities import Player, Platform, Vector2D, GameMode
 
 
 class CollisionInfo:
@@ -27,8 +27,8 @@ class PhysicsSystem:
         self.world_left = -200
         self.world_right = 1000
     
-    def update_player_physics(self, player: Player, platforms: List[Platform], delta_time: float):
-        """Update physics for a single player."""
+    def update_player_physics(self, player: Player, platforms: List[Platform], delta_time: float, game_mode: Optional[GameMode] = None) -> bool:
+        """Update physics for a single player. Returns True if player should end the game."""
         # Apply horizontal movement bounds
         self._apply_horizontal_bounds(player)
         
@@ -43,7 +43,10 @@ class PhysicsSystem:
         self._update_grounded_state(player, platforms)
         
         # Check if player has fallen too far below spawn
-        player.check_fall_limit(platforms)
+        if game_mode:
+            return player.check_fall_limit(platforms, game_mode)
+        
+        return False
     
     def _apply_horizontal_bounds(self, player: Player):
         """Keep player within horizontal world bounds."""
@@ -66,8 +69,15 @@ class PhysicsSystem:
             platform_rect = platform.rect
             
             if player_rect.colliderect(platform_rect):
-                # Determine collision side based on overlap
+                # Only register collision if player is coming from above (falling onto platform)
+                # or hitting from the sides
                 collision_side = self._get_collision_side(player_rect, platform_rect)
+                
+                # Allow passing through platforms from below
+                if collision_side == "bottom" and player.velocity.y < 0:
+                    # Player is moving up from below - don't register collision
+                    continue
+                
                 collisions.append(CollisionInfo(player, platform, collision_side))
         
         return collisions
@@ -117,8 +127,9 @@ class PhysicsSystem:
                 player.land_on_platform(platform)
         
         elif side == "bottom":
-            # Player hit platform from below
-            if player.velocity.y < 0:  # Only if jumping up
+            # Player hit platform from below - this should rarely happen now
+            # due to collision filtering, but handle just in case
+            if player.velocity.y < 0:
                 player.position.y = platform_rect.bottom
                 player.velocity.y = 0
         
